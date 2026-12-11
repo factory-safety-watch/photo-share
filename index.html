@@ -75,6 +75,12 @@ textarea{width:100%;min-height:70px;padding:10px 12px;border-radius:12px;border:
 #status{font-size:13px;font-weight:600}
 #status.ok{color:var(--ok)}#status.err{color:var(--tob)}
 
+/* notifications */
+.notif{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+.nbtn{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:8px 16px;font-weight:600;cursor:pointer}
+.nbtn.on{border-color:var(--ok);color:var(--ok)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%) translateY(150%);background:var(--brand);color:var(--brand-ink);padding:12px 18px;border-radius:12px;font-weight:600;z-index:20;transition:transform .25s;cursor:pointer;max-width:92vw;text-align:center}
+#toast.show{transform:translateX(-50%) translateY(0)}
 /* stats + filters */
 .bar{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-top:26px}
 .bar h2{margin:0;font-size:17px}
@@ -151,6 +157,10 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:28px 16px 36p
     <p class="note" id="hint">Add at least one photo.</p>
   </section>
 
+  <div class="notif">
+    <button class="nbtn" id="notifBtn">🔔 Turn on notifications</button>
+    <span class="note" id="notifNote">Get an alert when a new photo is added (keep this page open). <span class="mr">नवीन फोटो आल्यावर सूचना.</span></span>
+  </div>
   <div class="bar">
     <h2>Recent observations <span class="mr" style="font-weight:400;color:var(--muted)">· अलीकडील नोंदी</span></h2>
     <div class="stats" id="stats"></div>
@@ -161,6 +171,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:28px 16px 36p
 
 <footer>PACK8 · Papelton Innovations &amp; Technology Pvt. Ltd. — Photos are deleted automatically after 30 days. <span class="mr">फोटो ३० दिवसांनी आपोआप डिलीट होतात.</span></footer>
 
+<div id="toast" role="status"></div>
 <div id="viewer"><button id="vClose" aria-label="Close">×</button><div id="vMedia"></div><div id="vMeta"></div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -222,7 +233,7 @@ function render(){
 async function load(){
   const { data, error } = await sb.from("photos").select("id,path,media_type,remark,category,created_at").order("created_at",{ascending:false}).limit(1000);
   if (error) { $("msg").style.display = "block"; $("msg").textContent = "Could not load. Please refresh."; console.log(error); return; }
-  items = data || []; render();
+  items = data || []; render(); checkNew();
 }
 
 function openViewer(it){
@@ -279,7 +290,7 @@ $("uploadBtn").onclick = async () => {
   if (!pending.length) return;
   const remark = $("remark").value.trim().slice(0,500);
   const st = $("status"); st.className = "";
-  $("uploadBtn").disabled = true;
+  $("uploadBtn").disabled = true; myUploadUntil = Date.now() + 10 * 60000;
   let done = 0, failed = 0; const total = pending.length;
   for (const f of pending) {
     st.textContent = "Uploading " + (done + failed + 1) + " of " + total + "…";
@@ -295,13 +306,71 @@ $("uploadBtn").onclick = async () => {
   }
   pending = []; $("remark").value = "";
   showPending();
+  await load(); myUploadUntil = 0;
   if (failed) { st.className = "err"; st.textContent = done + " submitted, " + failed + " failed. Please try again."; }
   else { st.className = "ok"; st.textContent = "✓ Submitted. Thank you! / नोंद झाली, धन्यवाद!"; }
   load();
 };
 
+
+// ---- Notifications for new photos ----
+let myUploadUntil = 0, swReg = null, knownIds = null;
+const NKEY = "pack8-safety-notify";
+const notifOn = () => { try { return localStorage.getItem(NKEY) === "1"; } catch(e) { return false; } };
+function setNotifUI(){
+  const b = $("notifBtn"), supported = "Notification" in window;
+  if (!supported) { b.disabled = true; b.textContent = "🔕 Notifications not supported"; return; }
+  const on = notifOn() && Notification.permission === "granted";
+  b.classList.toggle("on", on);
+  b.textContent = on ? "🔔 Notifications ON" : (Notification.permission === "denied" ? "🔕 Notifications blocked" : "🔔 Turn on notifications");
+  $("notifNote").textContent = Notification.permission === "denied"
+    ? "Notifications are blocked. Allow them in the browser's site settings for this page."
+    : on ? "You will get an alert for every new photo while this page is open (it can stay in the background)." : "Get an alert when a new photo is added (keep this page open).";
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").then(r => swReg = r).catch(e => console.log("sw", e));
+$("notifBtn").onclick = async () => {
+  if (!("Notification" in window)) return;
+  if (notifOn() && Notification.permission === "granted") { try { localStorage.setItem(NKEY, "0"); } catch(e) {} setNotifUI(); return; }
+  const p = await Notification.requestPermission();
+  if (p === "granted") { try { localStorage.setItem(NKEY, "1"); } catch(e) {} beep(); showToast("✓ Notifications ON"); }
+  setNotifUI();
+};
+function beep(){
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.18].forEach(t => { const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.2, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.15);
+      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.16); });
+  } catch(e) {}
+}
+let toastT = null;
+function showToast(t){ const el = $("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("show"), 6000); }
+$("toast").onclick = () => { $("toast").classList.remove("show"); window.scrollTo({ top: $("grid").offsetTop - 80, behavior: "smooth" }); };
+async function notifyNew(rows){
+  if (!rows.length || Date.now() < myUploadUntil) return;
+  const body = rows.length === 1 ? (fmt(rows[0].created_at) + (rows[0].remark ? "\n" + rows[0].remark : "")) : rows.length + " new photos";
+  showToast("🔔 New safety photo" + (rows.length > 1 ? "s (" + rows.length + ")" : "") + " — tap to view");
+  if (!notifOn() || !("Notification" in window) || Notification.permission !== "granted") return;
+  beep();
+  const opts = { body, icon: "logo.png", tag: "pack8-safety", renotify: true };
+  try {
+    const reg = swReg || (navigator.serviceWorker && await navigator.serviceWorker.getRegistration());
+    if (reg) await reg.showNotification("PACK8 Safety Watch", opts);
+    else new Notification("PACK8 Safety Watch", opts);
+  } catch(e) { try { new Notification("PACK8 Safety Watch", opts); } catch(_) {} }
+}
+// detect new rows after each load (works with realtime + polling)
+function checkNew(){
+  const ids = new Set(items.map(i => i.id));
+  if (knownIds) notifyNew(items.filter(i => !knownIds.has(i.id)));
+  knownIds = ids;
+}
+sb.channel("photos-new").on("postgres_changes", { event: "INSERT", schema: "public", table: "photos" }, () => load()).subscribe();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+setNotifUI();
 updateBtn(); load();
-setInterval(load, 3 * 60000);
+setInterval(load, 60000);
 </script>
 </body>
 </html>
