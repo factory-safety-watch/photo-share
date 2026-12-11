@@ -1,4 +1,4 @@
-// PACK8 Safety Watch service worker: shows push notifications even when the page is closed.
+// Safety Watch service worker: shows push notifications even when the page is closed.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 
@@ -8,12 +8,12 @@ self.addEventListener("push", e => {
   e.waitUntil((async () => {
     const sub = await self.registration.pushManager.getSubscription();
     if (d.skip && sub && sub.endpoint === d.skip) return; // uploader's own browser
-    await self.registration.showNotification(d.title || "PACK8 Safety Watch", {
+    await self.registration.showNotification(d.title || "Safety Watch", {
       body: d.body || "New safety photo",
       icon: "icon-192.png",
       badge: "icon-192.png",
       image: d.image,
-      tag: "pack8-safety-" + Date.now(),
+      tag: "safety-" + Date.now(),
       data: { url: d.url || "./" },
       vibrate: [200, 100, 200]
     });
