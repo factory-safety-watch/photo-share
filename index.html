@@ -6,7 +6,10 @@
 <title>PACK8 Safety Watch</title>
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<link rel="icon" href="logo.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#111418">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -297,7 +300,7 @@ $("uploadBtn").onclick = async () => {
     try {
       const file = await compress(f);
       if (file.size > 50 * 1024 * 1024) throw new Error("File larger than 50 MB");
-      const fd = new FormData(); fd.append("file", file, file.name || "upload"); if (remark) fd.append("remark", remark);
+      const fd = new FormData(); fd.append("file", file, file.name || "upload"); if (mySub) fd.append("sender", mySub.endpoint); if (remark) fd.append("remark", remark);
       const r = await fetch(FN, { method: "POST", body: fd });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
@@ -313,62 +316,75 @@ $("uploadBtn").onclick = async () => {
 };
 
 
-// ---- Notifications for new photos ----
-let myUploadUntil = 0, swReg = null, knownIds = null;
-const NKEY = "pack8-safety-notify";
-const notifOn = () => { try { return localStorage.getItem(NKEY) === "1"; } catch(e) { return false; } };
+// ---- Notifications: Web Push (works when page is closed) + in-page alert ----
+let swReg = null, mySub = null, knownIds = null, myUploadUntil = 0;
+const pushOK = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const b64ToU8 = b => { const p = "=".repeat((4 - b.length % 4) % 4); const r = atob((b + p).replace(/-/g,"+").replace(/_/g,"/")); return Uint8Array.from([...r].map(c => c.charCodeAt(0))); };
+async function api(body){ const r = await fetch(FN, { method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; }
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent), standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+
 function setNotifUI(){
-  const b = $("notifBtn"), supported = "Notification" in window;
-  if (!supported) { b.disabled = true; b.textContent = "🔕 Notifications not supported"; return; }
-  const on = notifOn() && Notification.permission === "granted";
-  b.classList.toggle("on", on);
+  const b = $("notifBtn"), n = $("notifNote");
+  if (!pushOK) {
+    b.disabled = true; b.textContent = "🔕 Notifications not available";
+    n.textContent = isIOS && !standalone ? "On iPhone: tap Share → 'Add to Home Screen', open the app from there, then turn on notifications." : "This browser does not support notifications. Use Chrome.";
+    return;
+  }
+  const on = !!mySub && Notification.permission === "granted";
+  b.disabled = false; b.classList.toggle("on", on);
   b.textContent = on ? "🔔 Notifications ON" : (Notification.permission === "denied" ? "🔕 Notifications blocked" : "🔔 Turn on notifications");
-  $("notifNote").textContent = Notification.permission === "denied"
-    ? "Notifications are blocked. Allow them in the browser's site settings for this page."
-    : on ? "You will get an alert for every new photo while this page is open (it can stay in the background)." : "Get an alert when a new photo is added (keep this page open).";
+  n.textContent = Notification.permission === "denied" ? "Notifications are blocked. Allow them in the browser's site settings for this page."
+    : on ? "You will get an alert for every new photo, even when this page is closed. Tap again to turn off."
+    : "Get an alert on this device whenever a new photo is added — even when the page is closed.";
 }
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").then(r => swReg = r).catch(e => console.log("sw", e));
+
+async function initPush(){
+  if (!pushOK) { setNotifUI(); return; }
+  try {
+    swReg = await navigator.serviceWorker.register("sw.js");
+    mySub = await swReg.pushManager.getSubscription();
+    if (mySub && Notification.permission === "granted") api({ action:"subscribe", sub: mySub.toJSON() }).catch(() => {}); // keep server copy fresh
+  } catch(e) { console.log("sw", e); }
+  setNotifUI();
+}
+
 $("notifBtn").onclick = async () => {
-  if (!("Notification" in window)) return;
-  if (notifOn() && Notification.permission === "granted") { try { localStorage.setItem(NKEY, "0"); } catch(e) {} setNotifUI(); return; }
-  const p = await Notification.requestPermission();
-  if (p === "granted") { try { localStorage.setItem(NKEY, "1"); } catch(e) {} beep(); showToast("✓ Notifications ON"); }
+  if (!pushOK || !swReg) return;
+  const b = $("notifBtn"); b.disabled = true;
+  try {
+    if (mySub) {
+      const ep = mySub.endpoint; await mySub.unsubscribe(); mySub = null;
+      api({ action:"unsubscribe", endpoint: ep }).catch(() => {});
+      showToast("Notifications OFF");
+    } else {
+      const p = await Notification.requestPermission();
+      if (p !== "granted") { setNotifUI(); return; }
+      const { key } = await api({ action:"vapid" });
+      mySub = await swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(key) });
+      await api({ action:"subscribe", sub: mySub.toJSON() });
+      await api({ action:"test_push", endpoint: mySub.endpoint }).catch(() => {});
+      showToast("✓ Notifications ON — you should see a test alert");
+    }
+  } catch(e) { console.log(e); showToast("Could not turn on notifications. Please try again."); }
   setNotifUI();
 };
-function beep(){
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    [0, 0.18].forEach(t => { const o = ctx.createOscillator(), g = ctx.createGain();
-      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
-      g.gain.setValueAtTime(0.2, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.15);
-      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.16); });
-  } catch(e) {}
-}
+
 let toastT = null;
 function showToast(t){ const el = $("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("show"), 6000); }
 $("toast").onclick = () => { $("toast").classList.remove("show"); window.scrollTo({ top: $("grid").offsetTop - 80, behavior: "smooth" }); };
-async function notifyNew(rows){
-  if (!rows.length || Date.now() < myUploadUntil) return;
-  const body = rows.length === 1 ? (fmt(rows[0].created_at) + (rows[0].remark ? "\n" + rows[0].remark : "")) : rows.length + " new photos";
-  showToast("🔔 New safety photo" + (rows.length > 1 ? "s (" + rows.length + ")" : "") + " — tap to view");
-  if (!notifOn() || !("Notification" in window) || Notification.permission !== "granted") return;
-  beep();
-  const opts = { body, icon: "logo.png", tag: "pack8-safety", renotify: true };
-  try {
-    const reg = swReg || (navigator.serviceWorker && await navigator.serviceWorker.getRegistration());
-    if (reg) await reg.showNotification("PACK8 Safety Watch", opts);
-    else new Notification("PACK8 Safety Watch", opts);
-  } catch(e) { try { new Notification("PACK8 Safety Watch", opts); } catch(_) {} }
-}
-// detect new rows after each load (works with realtime + polling)
+
+// While the page is open: show a small banner for new photos (system alert comes from push)
 function checkNew(){
   const ids = new Set(items.map(i => i.id));
-  if (knownIds) notifyNew(items.filter(i => !knownIds.has(i.id)));
+  if (knownIds && Date.now() >= myUploadUntil) {
+    const n = items.filter(i => !knownIds.has(i.id)).length;
+    if (n) showToast("🔔 " + n + " new safety photo" + (n > 1 ? "s" : "") + " — tap to view");
+  }
   knownIds = ids;
 }
 sb.channel("photos-new").on("postgres_changes", { event: "INSERT", schema: "public", table: "photos" }, () => load()).subscribe();
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
-setNotifUI();
+initPush();
 updateBtn(); load();
 setInterval(load, 60000);
 </script>
