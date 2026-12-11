@@ -84,6 +84,15 @@ textarea{width:100%;min-height:70px;padding:10px 12px;border-radius:12px;border:
 .nbtn.on{border-color:var(--ok);color:var(--ok)}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%) translateY(150%);background:var(--brand);color:var(--brand-ink);padding:12px 18px;border-radius:12px;font-weight:600;z-index:20;transition:transform .25s;cursor:pointer;max-width:92vw;text-align:center}
 #toast.show{transform:translateX(-50%) translateY(0)}
+#askBox{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center;z-index:30;padding:16px}
+#askBox.open{display:flex}
+#askBox .sheet{background:var(--card);color:var(--ink);border-radius:18px;padding:22px 20px;max-width:420px;width:100%;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+#askBox .big{font-size:42px;line-height:1}
+#askBox h3{margin:10px 0 4px;font-size:18px}
+#askBox p{margin:0 0 16px;color:var(--muted);font-size:14px}
+#askBox .btn{width:100%;padding:14px;font-size:16px}
+#askLater{margin-top:8px;background:none;border:0;color:var(--muted);cursor:pointer;padding:8px;font-size:14px}
+@media (min-width:600px){#askBox{align-items:center}}
 /* stats + filters */
 .bar{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-top:26px}
 .bar h2{margin:0;font-size:17px}
@@ -175,6 +184,13 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:28px 16px 36p
 <footer>Photos are deleted automatically after 30 days. <span class="mr">फोटो ३० दिवसांनी आपोआप डिलीट होतात.</span></footer>
 
 <div id="toast" role="status"></div>
+<div id="askBox" role="dialog" aria-modal="true" aria-labelledby="askTitle"><div class="sheet">
+  <div class="big">🔔</div>
+  <h3 id="askTitle">Allow notifications</h3>
+  <p>Get an alert when a new safety photo is added, even when this page is closed.<br><span class="mr">नवीन फोटो आल्यावर सूचना मिळवण्यासाठी Allow दाबा.</span></p>
+  <button class="btn" id="askAllow">Allow notifications / सूचना चालू करा</button>
+  <button id="askLater">Not now / नंतर</button>
+</div></div>
 <div id="viewer"><button id="vClose" aria-label="Close">×</button><div id="vMedia"></div><div id="vMeta"></div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -346,7 +362,31 @@ async function initPush(){
     if (mySub && Notification.permission === "granted") api({ action:"subscribe", sub: mySub.toJSON() }).catch(() => {}); // keep server copy fresh
   } catch(e) { console.log("sw", e); }
   setNotifUI();
+  if (swReg) setTimeout(maybeAsk, 800);
 }
+
+async function turnOn(){
+  const p = await Notification.requestPermission();
+  if (p !== "granted") { setNotifUI(); return false; }
+  const { key } = await api({ action:"vapid" });
+  mySub = await swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(key) });
+  await api({ action:"subscribe", sub: mySub.toJSON() });
+  await api({ action:"test_push", endpoint: mySub.endpoint }).catch(() => {});
+  showToast("✓ Notifications ON — you should see a test alert");
+  setNotifUI(); return true;
+}
+function maybeAsk(){
+  if (!pushOK || mySub) return;
+  if (Notification.permission === "granted") { turnOn().catch(e => console.log(e)); return; } // already allowed: subscribe silently
+  if (Notification.permission !== "default") return;
+  let later = false; try { later = sessionStorage.getItem("ask-later") === "1"; } catch(e) {}
+  if (!later) $("askBox").classList.add("open");
+}
+$("askAllow").onclick = async () => {
+  $("askBox").classList.remove("open");
+  try { await turnOn(); } catch(e) { console.log(e); showToast("Could not turn on notifications. Use the 🔔 button to try again."); }
+};
+$("askLater").onclick = () => { $("askBox").classList.remove("open"); try { sessionStorage.setItem("ask-later","1"); } catch(e) {} };
 
 $("notifBtn").onclick = async () => {
   if (!pushOK || !swReg) return;
@@ -357,13 +397,7 @@ $("notifBtn").onclick = async () => {
       api({ action:"unsubscribe", endpoint: ep }).catch(() => {});
       showToast("Notifications OFF");
     } else {
-      const p = await Notification.requestPermission();
-      if (p !== "granted") { setNotifUI(); return; }
-      const { key } = await api({ action:"vapid" });
-      mySub = await swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(key) });
-      await api({ action:"subscribe", sub: mySub.toJSON() });
-      await api({ action:"test_push", endpoint: mySub.endpoint }).catch(() => {});
-      showToast("✓ Notifications ON — you should see a test alert");
+      await turnOn();
     }
   } catch(e) { console.log(e); showToast("Could not turn on notifications. Please try again."); }
   setNotifUI();
