@@ -67,7 +67,7 @@ footer button{background:none;border:0;color:var(--muted);font-size:12px;cursor:
   <p>Photos are removed automatically 30 days after upload.</p>
 </header>
 
-<section id="uploader" class="wrap" hidden>
+<section id="uploader" class="wrap">
   <div class="panel">
     <div class="pick">
       <label>📷 Take photo<input id="camIn" type="file" accept="image/*" capture="environment"></label>
@@ -92,11 +92,6 @@ footer button{background:none;border:0;color:var(--muted);font-size:12px;cursor:
 
 <div id="viewer" class="overlay"><button id="vClose" aria-label="Close">×</button><div id="vMedia"></div><div id="vMeta"></div></div>
 
-<div id="confirmBox" class="overlay dim"><div class="panel" style="text-align:center">
-  <p>Delete this photo now?</p>
-  <div class="row" style="justify-content:center"><button class="btn primary" id="cYes">Delete</button><button class="btn ghost" id="cNo">Cancel</button></div>
-</div></div>
-
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 const SUPABASE_URL = "https://odirzihkgvovpvgeungh.supabase.co";
@@ -104,7 +99,7 @@ const SUPABASE_KEY = "sb_publishable_EWmABFB7IseQWWUejqgjmg_hh_9dr9K";
 const BUCKET = "photos", DAY = 86400000, TTL = 30 * DAY;
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
-let items = [], pending = [], isAdmin = false, delTarget = null;
+let items = [], pending = [];
 
 function fmt(ts){
   const d = new Date(ts);
@@ -137,7 +132,6 @@ function render(){
     if (it.remark) { const r = document.createElement("div"); r.className = "rmk"; r.textContent = it.remark; meta.appendChild(r); }
     const dl = daysLeft(it.created_at);
     const l = document.createElement("div"); l.className = "left"; l.textContent = "Expires in " + dl + (dl === 1 ? " day" : " days"); meta.appendChild(l);
-    if (isAdmin) { const b = document.createElement("button"); b.className = "del"; b.textContent = "Delete"; b.onclick = () => { delTarget = it; $("confirmBox").classList.add("open"); }; meta.appendChild(b); }
     card.append(m, meta); grid.appendChild(card);
   }
 }
@@ -160,28 +154,12 @@ $("vClose").onclick = closeViewer;
 $("viewer").onclick = e => { if (e.target.id === "viewer") closeViewer(); };
 document.addEventListener("keydown", e => { if (e.key === "Escape") { closeViewer(); } });
 
-// Upload key: only the owner's secret link (?key=...) can upload / delete
 const FN = SUPABASE_URL + "/functions/v1/photo-admin";
-const KEY = (new URLSearchParams(location.search).get("key") || "").trim();
-async function callFn(body, isForm){
-  const r = await fetch(FN, { method:"POST", headers: isForm ? {"x-upload-key":KEY} : {"x-upload-key":KEY,"content-type":"application/json"}, body: isForm ? body : JSON.stringify(body) });
+async function sendFile(fd){
+  const r = await fetch(FN, { method:"POST", body: fd });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
-  return j;
 }
-async function checkKey(){
-  if (!/^[a-f0-9]{32}$/.test(KEY)) return;
-  try { await callFn({action:"check"}); isAdmin = true; } catch(e) { isAdmin = false; $("msg").style.display="block"; $("msg").textContent = "Upload link is not valid."; }
-  $("uploader").hidden = !isAdmin; render();
-}
-
-// Delete
-$("cNo").onclick = () => { $("confirmBox").classList.remove("open"); delTarget = null; };
-$("cYes").onclick = async () => {
-  const it = delTarget; $("confirmBox").classList.remove("open"); delTarget = null; if (!it) return;
-  try { await callFn({action:"delete", id: it.id}); } catch(e) { console.log(e); }
-  load();
-};
 
 // Upload
 function compress(file){
@@ -223,7 +201,7 @@ $("uploadBtn").onclick = async () => {
       const file = await compress(f);
       if (file.size > 50 * 1024 * 1024) throw new Error("File larger than 50 MB");
       const fd = new FormData(); fd.append("file", file, file.name || "upload"); if (remark) fd.append("remark", remark);
-      await callFn(fd, true);
+      await sendFile(fd);
       done++;
     } catch (e) { failed++; console.log("upload failed", e); }
   }
@@ -233,7 +211,7 @@ $("uploadBtn").onclick = async () => {
   load();
 };
 
-load(); checkKey();
+load();
 setInterval(load, 5 * 60000);
 </script>
 </body>
