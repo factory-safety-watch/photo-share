@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photo Share</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--muted:#67707b;--line:#e3e6ea;--accent:#1f6feb;--accent-ink:#fff;--warn:#b54708;--err:#c0362c}
+@media (prefers-color-scheme:dark){:root{--bg:#101317;--card:#1a1f25;--ink:#e8ebee;--muted:#98a2ad;--line:#2a313a;--accent:#4c8dff;--accent-ink:#0b0d10;--warn:#f0a35e;--err:#ff7b72}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,textarea,input{font:inherit;color:inherit}
+.wrap{max-width:960px;margin:0 auto;padding:0 16px}
+header{padding-top:20px;padding-bottom:8px}
+header h1{margin:0;font-size:22px}
+header p{margin:4px 0 0;color:var(--muted);font-size:13px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.pick{display:flex;gap:10px;flex-wrap:wrap}
+.pick label{flex:1 1 140px;display:flex;align-items:center;justify-content:center;gap:8px;padding:14px;border-radius:12px;border:1px solid var(--line);cursor:pointer;font-weight:600;background:var(--bg)}
+.pick label:hover{border-color:var(--accent)}
+.pick input{display:none}
+#preview{display:none;margin-top:12px}
+.thumbs{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.thumbs img,.thumbs video{width:84px;height:84px;object-fit:cover;border-radius:8px;flex:none;background:#000}
+textarea,input[type=email],input[type=password]{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+#remark{margin-top:10px;min-height:64px;resize:vertical}
+.row{display:flex;gap:10px;margin-top:10px;align-items:center;flex-wrap:wrap}
+.btn{border:0;border-radius:10px;padding:10px 18px;font-weight:600;cursor:pointer}
+.btn.primary{background:var(--accent);color:var(--accent-ink)}
+.btn.ghost{background:transparent;border:1px solid var(--line)}
+.btn:disabled{opacity:.5;cursor:default}
+.status{color:var(--muted);font-size:13px}
+.err{color:var(--err)}
+main{margin-top:16px;margin-bottom:24px}
+#msg{color:var(--muted);text-align:center;padding:40px 10px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.media{aspect-ratio:1/1;background:#000;cursor:zoom-in;position:relative}
+.media img,.media video{width:100%;height:100%;object-fit:cover;display:block}
+.media .play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:40px;color:#fff;text-shadow:0 2px 8px #000;pointer-events:none}
+.meta{padding:10px 12px}
+.when{font-size:12px;color:var(--muted)}
+.rmk{margin-top:4px;white-space:pre-wrap;word-break:break-word}
+.left{font-size:11px;color:var(--warn);margin-top:6px}
+.del{margin-top:8px;font-size:12px;background:none;border:0;color:var(--muted);cursor:pointer;padding:0;text-decoration:underline}
+footer{text-align:center;padding:10px 16px 30px}
+footer button{background:none;border:0;color:var(--muted);font-size:12px;cursor:pointer;text-decoration:underline}
+.overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:10;padding:16px}
+.overlay.open{display:flex}
+#viewer{background:rgba(0,0,0,.92);flex-direction:column}
+#viewer img,#viewer video{max-width:100%;max-height:78vh;border-radius:8px}
+#vMeta{color:#eee;text-align:center;margin-top:10px;max-width:640px;white-space:pre-wrap}
+#vMeta small{color:#aaa;display:block}
+#vClose{position:absolute;top:12px;right:16px;font-size:30px;background:none;border:0;color:#fff;cursor:pointer}
+.dim{background:rgba(0,0,0,.5)}
+.dim .panel{width:100%;max-width:340px}
+.dim h3{margin:0 0 10px}
+.dim input{margin-top:8px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <h1>Photo Share</h1>
+  <p>Photos are removed automatically 30 days after upload.</p>
+</header>
+
+<section id="uploader" class="wrap" hidden>
+  <div class="panel">
+    <div class="pick">
+      <label>📷 Take photo<input id="camIn" type="file" accept="image/*" capture="environment"></label>
+      <label>🖼️ Upload photo / video<input id="galIn" type="file" accept="image/*,video/*" multiple></label>
+    </div>
+    <div id="preview">
+      <div class="thumbs" id="thumbs"></div>
+      <textarea id="remark" maxlength="500" placeholder="Remark (optional)"></textarea>
+      <div class="row">
+        <button class="btn primary" id="uploadBtn">Upload</button>
+        <button class="btn ghost" id="cancelBtn">Cancel</button>
+        <span class="status" id="status"></span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<main class="wrap">
+  <div id="msg">Loading photos…</div>
+  <div id="grid"></div>
+</main>
+
+<div id="viewer" class="overlay"><button id="vClose" aria-label="Close">×</button><div id="vMedia"></div><div id="vMeta"></div></div>
+
+<div id="confirmBox" class="overlay dim"><div class="panel" style="text-align:center">
+  <p>Delete this photo now?</p>
+  <div class="row" style="justify-content:center"><button class="btn primary" id="cYes">Delete</button><button class="btn ghost" id="cNo">Cancel</button></div>
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SUPABASE_URL = "https://odirzihkgvovpvgeungh.supabase.co";
+const SUPABASE_KEY = "sb_publishable_EWmABFB7IseQWWUejqgjmg_hh_9dr9K";
+const BUCKET = "photos", DAY = 86400000, TTL = 30 * DAY;
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+let items = [], pending = [], isAdmin = false, delTarget = null;
+
+function fmt(ts){
+  const d = new Date(ts);
+  return d.toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"}) + " · " +
+         d.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"});
+}
+function daysLeft(ts){ return Math.max(0, Math.ceil((new Date(ts).getTime() + TTL - Date.now()) / DAY)); }
+function urlOf(it){ return sb.storage.from(BUCKET).getPublicUrl(it.path).data.publicUrl; }
+function isVideo(it){ return (it.media_type || "").startsWith("video/"); }
+
+function mediaEl(it, full){
+  let el;
+  if (isVideo(it)) { el = document.createElement("video"); el.src = urlOf(it) + (full ? "" : "#t=0.5"); el.preload = "metadata"; el.playsInline = true; if (full) { el.controls = true; el.autoplay = true; } else el.muted = true; }
+  else { el = document.createElement("img"); el.src = urlOf(it); el.loading = "lazy"; el.alt = it.remark || "Photo"; }
+  return el;
+}
+
+function render(){
+  const live = items.filter(it => new Date(it.created_at).getTime() + TTL > Date.now());
+  const grid = $("grid"); grid.textContent = "";
+  $("msg").style.display = live.length ? "none" : "block";
+  if (!live.length) $("msg").textContent = "No photos yet.";
+  for (const it of live) {
+    const card = document.createElement("div"); card.className = "card";
+    const m = document.createElement("div"); m.className = "media"; m.appendChild(mediaEl(it,false));
+    if (isVideo(it)) { const p = document.createElement("div"); p.className = "play"; p.textContent = "▶"; m.appendChild(p); }
+    m.onclick = () => openViewer(it);
+    const meta = document.createElement("div"); meta.className = "meta";
+    const w = document.createElement("div"); w.className = "when"; w.textContent = fmt(it.created_at); meta.appendChild(w);
+    if (it.remark) { const r = document.createElement("div"); r.className = "rmk"; r.textContent = it.remark; meta.appendChild(r); }
+    const dl = daysLeft(it.created_at);
+    const l = document.createElement("div"); l.className = "left"; l.textContent = "Expires in " + dl + (dl === 1 ? " day" : " days"); meta.appendChild(l);
+    if (isAdmin) { const b = document.createElement("button"); b.className = "del"; b.textContent = "Delete"; b.onclick = () => { delTarget = it; $("confirmBox").classList.add("open"); }; meta.appendChild(b); }
+    card.append(m, meta); grid.appendChild(card);
+  }
+}
+
+async function load(){
+  const { data, error } = await sb.from("photos").select("id,path,media_type,remark,created_at").order("created_at",{ascending:false}).limit(1000);
+  if (error) { $("msg").textContent = "Could not load photos. Please refresh."; console.log(error); return; }
+  items = data || []; render();
+}
+
+function openViewer(it){
+  const vm = $("vMedia"); vm.textContent = ""; vm.appendChild(mediaEl(it,true));
+  const meta = $("vMeta"); meta.textContent = "";
+  const s = document.createElement("small"); s.textContent = fmt(it.created_at); meta.appendChild(s);
+  if (it.remark) meta.appendChild(document.createTextNode(it.remark));
+  $("viewer").classList.add("open");
+}
+function closeViewer(){ $("viewer").classList.remove("open"); $("vMedia").textContent = ""; }
+$("vClose").onclick = closeViewer;
+$("viewer").onclick = e => { if (e.target.id === "viewer") closeViewer(); };
+document.addEventListener("keydown", e => { if (e.key === "Escape") { closeViewer(); } });
+
+// Upload key: only the owner's secret link (?key=...) can upload / delete
+const FN = SUPABASE_URL + "/functions/v1/photo-admin";
+const KEY = (new URLSearchParams(location.search).get("key") || "").trim();
+async function callFn(body, isForm){
+  const r = await fetch(FN, { method:"POST", headers: isForm ? {"x-upload-key":KEY} : {"x-upload-key":KEY,"content-type":"application/json"}, body: isForm ? body : JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+async function checkKey(){
+  if (!/^[a-f0-9]{32}$/.test(KEY)) return;
+  try { await callFn({action:"check"}); isAdmin = true; } catch(e) { isAdmin = false; $("msg").style.display="block"; $("msg").textContent = "Upload link is not valid."; }
+  $("uploader").hidden = !isAdmin; render();
+}
+
+// Delete
+$("cNo").onclick = () => { $("confirmBox").classList.remove("open"); delTarget = null; };
+$("cYes").onclick = async () => {
+  const it = delTarget; $("confirmBox").classList.remove("open"); delTarget = null; if (!it) return;
+  try { await callFn({action:"delete", id: it.id}); } catch(e) { console.log(e); }
+  load();
+};
+
+// Upload
+function compress(file){
+  return new Promise(resolve => {
+    if (!file.type.startsWith("image/") || file.type === "image/gif") return resolve(file);
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const sc = Math.min(1, 1920 / Math.max(img.width, img.height));
+      const c = document.createElement("canvas"); c.width = Math.round(img.width*sc); c.height = Math.round(img.height*sc);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      c.toBlob(b => resolve(b && b.size < file.size ? new File([b], "photo.jpg", {type:"image/jpeg"}) : file), "image/jpeg", 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+    img.src = url;
+  });
+}
+function showPending(){
+  const t = $("thumbs"); t.textContent = "";
+  for (const f of pending) {
+    const el = f.type.startsWith("video/") ? document.createElement("video") : document.createElement("img");
+    el.src = URL.createObjectURL(f); if (el.tagName === "VIDEO") el.muted = true; t.appendChild(el);
+  }
+  $("preview").style.display = pending.length ? "block" : "none";
+  $("uploadBtn").textContent = pending.length > 1 ? "Upload " + pending.length + " files" : "Upload";
+}
+function addFiles(list){ pending = pending.concat([...list]); showPending(); }
+$("camIn").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
+$("galIn").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
+$("cancelBtn").onclick = () => { pending = []; $("remark").value = ""; $("status").textContent = ""; showPending(); };
+
+$("uploadBtn").onclick = async () => {
+  if (!pending.length) return;
+  const remark = $("remark").value.trim().slice(0,500) || null;
+  $("uploadBtn").disabled = $("cancelBtn").disabled = true;
+  let done = 0, failed = 0; const total = pending.length;
+  for (const f of pending) {
+    $("status").textContent = "Uploading " + (done + failed + 1) + " of " + total + "…";
+    try {
+      const file = await compress(f);
+      if (file.size > 50 * 1024 * 1024) throw new Error("File larger than 50 MB");
+      const fd = new FormData(); fd.append("file", file, file.name || "upload"); if (remark) fd.append("remark", remark);
+      await callFn(fd, true);
+      done++;
+    } catch (e) { failed++; console.log("upload failed", e); }
+  }
+  $("uploadBtn").disabled = $("cancelBtn").disabled = false;
+  pending = []; showPending(); $("remark").value = "";
+  $("status").textContent = failed ? (done + " uploaded, " + failed + " failed") : "";
+  load();
+};
+
+load(); checkKey();
+setInterval(load, 5 * 60000);
+</script>
+</body>
+</html>
