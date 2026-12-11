@@ -132,41 +132,28 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:28px 16px 36p
 
   <section class="panel" id="report">
     <h2>Report an observation <span class="mr" style="font-weight:400;color:var(--muted)">· नोंद करा</span></h2>
-    <p class="sub">Your name is not recorded. Only the date, time, type and remark are shown. <span class="mr">तुमचे नाव नोंदवले जात नाही.</span></p>
+    <p class="sub">Your name is not recorded. Only the date, time and remark are shown. <span class="mr">तुमचे नाव नोंदवले जात नाही.</span></p>
 
-    <div class="step">1 · Type <span class="mr">/ प्रकार</span></div>
-    <div class="cats" role="group" aria-label="Observation type">
-      <button class="cat" data-c="shoes" aria-pressed="false"><span class="e">🥾</span>No safety shoes<small class="mr">शूज नाहीत</small></button>
-      <button class="cat" data-c="tobacco" aria-pressed="false"><span class="e">🚭</span>Tobacco / Gutkha<small class="mr">तंबाखू / गुटखा</small></button>
-      <button class="cat" data-c="other" aria-pressed="false"><span class="e">⚠️</span>Other<small class="mr">इतर</small></button>
-    </div>
-
-    <div class="step">2 · Photo <span class="mr">/ फोटो</span></div>
+    <div class="step">1 · Photo <span class="mr">/ फोटो</span></div>
     <div class="pick">
       <label>📷 Take photo<input id="camIn" type="file" accept="image/*" capture="environment"></label>
       <label>🖼️ Gallery<input id="galIn" type="file" accept="image/*,video/*" multiple></label>
     </div>
     <div class="thumbs" id="thumbs"></div>
 
-    <div class="step">3 · Remark <span class="mr">/ शेरा</span> <span style="text-transform:none;font-weight:400">(optional)</span></div>
+    <div class="step">2 · Remark <span class="mr">/ शेरा</span> <span style="text-transform:none;font-weight:400">(optional)</span></div>
     <textarea id="remark" maxlength="500" placeholder="e.g. Line 2, near PM 1000 / ठिकाण, मशीन…"></textarea>
 
     <div class="actions">
       <button class="btn" id="uploadBtn" disabled>Submit</button>
       <span id="status"></span>
     </div>
-    <p class="note" id="hint">Choose a type and add at least one photo.</p>
+    <p class="note" id="hint">Add at least one photo.</p>
   </section>
 
   <div class="bar">
     <h2>Recent observations <span class="mr" style="font-weight:400;color:var(--muted)">· अलीकडील नोंदी</span></h2>
     <div class="stats" id="stats"></div>
-  </div>
-  <div class="filters" role="group" aria-label="Filter">
-    <button class="f" data-f="all" aria-pressed="true">All</button>
-    <button class="f" data-f="shoes" aria-pressed="false">🥾 No shoes</button>
-    <button class="f" data-f="tobacco" aria-pressed="false">🚭 Tobacco</button>
-    <button class="f" data-f="other" aria-pressed="false">⚠️ Other</button>
   </div>
   <div id="msg">Loading…</div>
   <div id="grid"></div>
@@ -185,7 +172,7 @@ const BUCKET = "photos", DAY = 86400000, TTL = 30 * DAY;
 const CAT = { shoes: "🥾 No safety shoes", tobacco: "🚭 Tobacco / Gutkha", other: "⚠️ Other" };
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
-let items = [], pending = [], category = null, filter = "all";
+let items = [], pending = [];
 
 const fmt = ts => { const d = new Date(ts);
   return d.toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"}) + " · " + d.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}); };
@@ -197,7 +184,7 @@ const catOf = it => CAT[it.category] ? it.category : "other";
 function mediaEl(it, full){
   let el;
   if (isVideo(it)) { el = document.createElement("video"); el.src = urlOf(it) + (full ? "" : "#t=0.5"); el.preload = "metadata"; el.playsInline = true; if (full) { el.controls = true; el.autoplay = true; } else el.muted = true; }
-  else { el = document.createElement("img"); el.src = urlOf(it); el.loading = "lazy"; el.alt = CAT[catOf(it)]; }
+  else { el = document.createElement("img"); el.src = urlOf(it); el.loading = "lazy"; el.alt = it.remark || "Safety observation photo"; }
   return el;
 }
 
@@ -208,23 +195,20 @@ function renderStats(live){
   const s = $("stats"); s.textContent = "";
   const add = (n, label) => { const d = document.createElement("div"); d.className = "stat"; const b = document.createElement("b"); b.textContent = n; d.append(b, label); s.appendChild(d); };
   add(t, "today");
-  add(wk.filter(i => catOf(i) === "shoes").length, "no shoes · 7 days");
-  add(wk.filter(i => catOf(i) === "tobacco").length, "tobacco · 7 days");
+  add(wk.length, "last 7 days");
 }
 
 function render(){
   const live = items.filter(it => new Date(it.created_at).getTime() + TTL > Date.now());
   renderStats(live);
-  const shown = live.filter(it => filter === "all" || catOf(it) === filter);
+  const shown = live;
   const grid = $("grid"); grid.textContent = "";
   $("msg").style.display = shown.length ? "none" : "block";
-  if (!shown.length) $("msg").textContent = live.length ? "Nothing in this category." : "No observations yet. / अजून नोंद नाही.";
+  if (!shown.length) $("msg").textContent = "No observations yet. / अजून नोंद नाही.";
   for (const it of shown) {
-    const c = catOf(it);
     const card = document.createElement("div"); card.className = "card";
     const m = document.createElement("div"); m.className = "media"; m.appendChild(mediaEl(it,false));
     if (isVideo(it)) { const p = document.createElement("div"); p.className = "play"; p.textContent = "▶"; m.appendChild(p); }
-    const bd = document.createElement("span"); bd.className = "badge b-" + c; bd.textContent = CAT[c]; m.appendChild(bd);
     m.onclick = () => openViewer(it);
     const meta = document.createElement("div"); meta.className = "meta";
     const w = document.createElement("div"); w.className = "when"; w.textContent = fmt(it.created_at); meta.appendChild(w);
@@ -244,7 +228,7 @@ async function load(){
 function openViewer(it){
   const vm = $("vMedia"); vm.textContent = ""; vm.appendChild(mediaEl(it,true));
   const meta = $("vMeta"); meta.textContent = "";
-  const s = document.createElement("small"); s.textContent = CAT[catOf(it)] + " · " + fmt(it.created_at); meta.appendChild(s);
+  const s = document.createElement("small"); s.textContent = fmt(it.created_at); meta.appendChild(s);
   if (it.remark) meta.appendChild(document.createTextNode(it.remark));
   $("viewer").classList.add("open");
 }
@@ -253,24 +237,10 @@ $("vClose").onclick = closeViewer;
 $("viewer").onclick = e => { if (e.target.id === "viewer") closeViewer(); };
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeViewer(); });
 
-// filters
-document.querySelectorAll(".f").forEach(b => b.onclick = () => {
-  filter = b.dataset.f;
-  document.querySelectorAll(".f").forEach(x => x.setAttribute("aria-pressed", x === b));
-  render();
-});
-
-// category
-document.querySelectorAll(".cat").forEach(b => b.onclick = () => {
-  category = b.dataset.c;
-  document.querySelectorAll(".cat").forEach(x => x.setAttribute("aria-pressed", x === b));
-  updateBtn();
-});
-
 function updateBtn(){
-  const ready = category && pending.length;
+  const ready = pending.length > 0;
   $("uploadBtn").disabled = !ready;
-  $("hint").textContent = ready ? "" : (!category ? "Choose a type. / प्रकार निवडा." : "Add at least one photo. / फोटो जोडा.");
+  $("hint").textContent = ready ? "" : "Add at least one photo. / फोटो जोडा.";
   $("uploadBtn").textContent = pending.length > 1 ? "Submit " + pending.length + " photos" : "Submit";
 }
 
@@ -306,7 +276,7 @@ $("camIn").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
 $("galIn").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
 
 $("uploadBtn").onclick = async () => {
-  if (!pending.length || !category) return;
+  if (!pending.length) return;
   const remark = $("remark").value.trim().slice(0,500);
   const st = $("status"); st.className = "";
   $("uploadBtn").disabled = true;
@@ -316,15 +286,14 @@ $("uploadBtn").onclick = async () => {
     try {
       const file = await compress(f);
       if (file.size > 50 * 1024 * 1024) throw new Error("File larger than 50 MB");
-      const fd = new FormData(); fd.append("file", file, file.name || "upload"); fd.append("category", category); if (remark) fd.append("remark", remark);
+      const fd = new FormData(); fd.append("file", file, file.name || "upload"); if (remark) fd.append("remark", remark);
       const r = await fetch(FN, { method: "POST", body: fd });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
       done++;
     } catch (e) { failed++; console.log("upload failed", e); }
   }
-  pending = []; $("remark").value = ""; category = null;
-  document.querySelectorAll(".cat").forEach(x => x.setAttribute("aria-pressed", "false"));
+  pending = []; $("remark").value = "";
   showPending();
   if (failed) { st.className = "err"; st.textContent = done + " submitted, " + failed + " failed. Please try again."; }
   else { st.className = "ok"; st.textContent = "✓ Submitted. Thank you! / नोंद झाली, धन्यवाद!"; }
